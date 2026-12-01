@@ -34,7 +34,7 @@ dataset_array = dataset.to_numpy()
 def get_powerset(set):
     return chain.from_iterable(combinations(set, r) for r in range(len(set)+1))
 
-def pretty_print(C: list, title: str | None = None, output: str | None = None):
+def newline_print(C: list, title: str | None = None, output: str | None = None):
     f = open(output, 'a') if output is not None else None
     if title:
         print(title, file = f)
@@ -51,20 +51,26 @@ def print_opts():
           ''')
 
 def give_recommendations():
-    items = input("Input a list of items, separated by a comma ('exit' to exit): ").split(',')
-    while(items[0] == ''):
+    while True:
+        items = [x.strip() for x in input("Input a list of items, separated by a comma ('exit' to exit): ").split(',')]
+        if items[0] == 'exit':
+            return
+        if items[0] != '':
+            break
         print("No items given")
-        items = input("Input a list of items, separated by a comma ('exit' to exit): ").split(',')
-    if items[0] == 'exit':
+
+    unknown = [x for x in items if x not in dataset_item_labels]
+    if unknown:
+        print(f"Unknown items: {unknown}")
         return
 
-
-    # Start from all the items, test if they have a rule, and then test for each subset of the items
+    items = sorted(items)
+    basket = set(items)
     items_powerset = list(get_powerset(items))
     for subset in reversed(items_powerset[1:]):
-        for rule in rules:
-            if subset == rule[0]:
-                print(f"RECOMMENDATION FROM {subset} -> {rule[1]}")
+        for antecedent, consequent in zip(rules["antecendent"], rules["consequent"]):
+            if antecedent == subset and not set(consequent) <= basket:
+                print(f"RECOMMENDATION FROM {subset} -> {consequent}")
 
 def handle_opt():
     opt = input(">>: ")
@@ -120,9 +126,9 @@ def create_next_candidate(C, k):
                 # This appends both full lists, and not just the names
                 list.append(([C[i][0][0], C[j][0][0]], 0))
     else:
-        # TODO: replace the for loop with a while, since when and item doesnt find a match in the list, the rest of them arent going to be matches
         for i in range(C_length - 1):
-            for j in range(i+1, C_length):
+            j = i+1
+            while(j < C_length and C[i][0] == C[j][0]):
                 flag = True
                 for t in range(k - 1):
                     if C[i][0][t] != C[j][0][t]:
@@ -133,11 +139,13 @@ def create_next_candidate(C, k):
                     # append to the tuple list the last element of the list we are comparing, since they are the same
                     temp = C[i][0] + [C[j][0][k-1]]
                     list.append((temp, 0))
+            j += 1
 
     populate(list)
     return list
 
 def prune(candidate, min_support):
+    #candidate = (list[items], count)
     c = []
     for i in range(len(candidate)):
         if candidate[i][1] >= min_support:
@@ -171,9 +179,6 @@ def calculate_rules(frequent_itemsets, min_conf):
             powerset = list(get_powerset(itemset_list))
             for subset in powerset[1:-1]: # Skipping the first element which is the empty set, and the last which is the set itself, not a subset
                 B = [x for x in itemset_list if x not in subset]
-                # print("itemset_list: ", itemset_list)
-                # print("Subset: ", subset)
-                # print("B = X - A: ", B)
                 dataset_total_length = dataset_array.shape[0]
                 support_subset_B =  itemset_count / dataset_total_length
                 support_subset = get_count(to_index_list(subset)) / dataset_total_length
@@ -198,21 +203,20 @@ with open(frequent_file, 'w') as f:
 
 C_k = create_initial_candidate()
 k = 1
-#pretty_print(C_k, title = f"Candidate list for k = {k}")
-pretty_print(C_k, title = f"Candidate list for k = {k}", output = candidate_file)
+newline_print(C_k, title = f"Candidate list for k = {k}")
+#newline_print(C_k, title = f"Candidate list for k = {k}", output = candidate_file)
 
 frequent_itemsets = []
 L_k = []
 while(len(C_k) != 0):
-
     #Create the list by pruning
     pruned_candidate = prune(C_k, min_support)
     if len(pruned_candidate) == 0:
         break
     L_k = pruned_candidate
     frequent_itemsets.append(L_k)
-    #pretty_print(L_k, title = f"Frequent list for k = {k}")
-    pretty_print(L_k, title = f"Frequent list for k = {k}", output = frequent_file)
+    newline_print(L_k, title = f"Frequent list for k = {k}")
+    #newline_print(L_k, title = f"Frequent list for k = {k}", output = frequent_file)
 
     #Create the next candidate
     next_candidate = create_next_candidate(L_k, k)
@@ -222,16 +226,17 @@ while(len(C_k) != 0):
         break
     C_k = next_candidate
     k += 1
-    #pretty_print(C_k,  title = f"Candidate list for k = {k}")
-    pretty_print(C_k,  title = f"Candidate list for k = {k}", output = candidate_file)
+    newline_print(C_k,  title = f"Candidate list for k = {k}")
+    #newline_print(C_k,  title = f"Candidate list for k = {k}", output = candidate_file)
+
 
 if len(frequent_itemsets) < 2:
     print("Couldnt calculate proper rules for the specified support and confidence.")
-    pretty_print(frequent_itemsets)
+    newline_print(frequent_itemsets)
     handle_the_rest()
 
-rules = calculate_rules(frequent_itemsets, min_conf)
-for antecendent, consequent, confidence, support in rules:
-    print(f'{antecendent} -> {consequent}: confidence = {confidence:.4f} | support: {support:.4f}')
+rules = pd.DataFrame(data=calculate_rules(frequent_itemsets, min_conf),columns=["antecendent", "consequent", "confidence", "support"])
+
+print(rules.to_string())
 
 handle_the_rest(rules)
